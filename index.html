@@ -57,6 +57,8 @@ label.f{display:block;margin:8px 0 0;font-size:12px;color:var(--ink2)}
   border-radius:10px;padding:6px 9px;font-size:11.5px;color:var(--ink2);max-width:70%}
 .scene-tools{position:absolute;inset-inline-end:10px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .scene-tools .btn{background:rgba(255,255,255,.94);box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.names-toggle{display:none!important}
+@media (max-width:499px){.names-toggle{display:inline-block!important}}
 .scene-hint{pointer-events:none}
 @keyframes hintfade{to{opacity:0;visibility:hidden}}
 @keyframes riseIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
@@ -313,7 +315,7 @@ function render3dShell(main){
   main.innerHTML='<div class="scene-wrap"><canvas id="scene"></canvas>'+
     '<div class="scene-hint">اسحب لف · دوس على أي شخص</div>'+
     '<div class="loading" id="loading">بنجهّز المكتب…</div>'+
-    '<div class="scene-tools"><button class="btn small" data-act="zoom-in">تكبير</button><button class="btn small" data-act="zoom-out">تصغير</button><button class="btn small" data-act="enter-office">ادخل المكتب</button><button class="btn small" data-act="view-reset">زاوية تانية</button><button class="btn small" data-act="to-list">قائمة 2D</button></div></div>'+
+    '<div class="scene-tools"><button class="btn small names-toggle" id="names-btn" data-act="toggle-names" aria-pressed="false">الأسماء</button><button class="btn small" data-act="zoom-in">تكبير</button><button class="btn small" data-act="zoom-out">تصغير</button><button class="btn small" data-act="enter-office">ادخل المكتب</button><button class="btn small" data-act="view-reset">زاوية تانية</button><button class="btn small" data-act="to-list">قائمة 2D</button></div></div>'+
     '<p class="muted" style="margin-top:8px">المكتب 3D: استقبال، 5 أقسام، قاعة اجتماعات، وبورد المهام. كل شخص واقف في قسمه.</p>';
 }
 
@@ -321,7 +323,7 @@ function render3dShell(main){
 let T=null, scene=null, camera=null, renderer=null, raf=0, canvasEl=null;
 let camGoal={az:Math.PI*0.5, el:0.98, r:26}, camCur={az:Math.PI*0.5, el:0.98, r:26};
 const camTarget={x:0,y:2.2,z:0};
-let personNodes={}, boardTex=null, boardCv=null, pickables=[], labelSprites=[], hoverId=null, dotTex=null;
+let personNodes={}, boardTex=null, boardCv=null, pickables=[], labelSprites=[], hoverId=null, dotTex=null, showAllNames=false;
 let sceneState='idle';
 const FOV=56;
 const LABEL_W=0.26; // fraction of viewport width
@@ -547,7 +549,7 @@ function buildScene(){
 
   // people
   pickables=[]; personNodes={}; labelSprites=[];
-  S.people.forEach((p,i)=>{ const node=buildPerson(p,i); personNodes[p.id]=node; scene.add(node.g); scene.add(node.lab); scene.add(node.line); scene.add(node.lab.userData.dot); pickables.push(node.g); labelSprites.push(node.lab); });
+  S.people.forEach((p,i)=>{ const node=buildPerson(p,i); personNodes[p.id]=node; scene.add(node.g); scene.add(node.lab); scene.add(node.line); scene.add(node.lab.userData.dot); pickables.push(node.g); pickables.push(node.lab.userData.dot); labelSprites.push(node.lab); });
 
   fitCam(true);
   window.addEventListener('resize',onResize);
@@ -735,7 +737,7 @@ function buildPerson(p,idx){
   lab.userData.line=line;
   lab.userData.personId=p.id;
   const dot=new T.Sprite(new T.SpriteMaterial({map:makeDotTex(),transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));
-  dot.renderOrder=9; dot.position.copy(lab.userData.anchor);
+  dot.renderOrder=9; dot.position.copy(lab.userData.anchor); dot.userData.personId=p.id;
   lab.userData.dot=dot;
   g.userData.personId=p.id;
   g.userData.labelText=p.name+'|'+p.title+'|'+p.avail;
@@ -895,6 +897,8 @@ function updateLabels(){
   const w=canvasEl.clientWidth||360, h=canvasEl.clientHeight||360;
   const tanHalf=Math.tan(FOV*Math.PI/360), aspect=w/h;
   const targetPx=w<520?112:140;
+  const mobile=(window.innerWidth||w)<500;
+  const showCards=(!mobile)||showAllNames;
   const items=[];
   labelSprites.forEach(sp=>{
     const anchor=sp.userData.anchor; if(!anchor) return;
@@ -912,10 +916,10 @@ function updateLabels(){
     const dot=sp.userData.dot;
     if(dot){
       dot.visible=onScreen;
-      const ds=11/pxPerWorld;
+      const ds=(mobile?14:11)/pxPerWorld;
       dot.scale.set(ds,ds,1);
     }
-    if(!onScreen) { sp.visible=false; const ln=sp.userData.line; if(ln) ln.visible=false; return; }
+    if(!onScreen || !showCards){ sp.visible=false; const ln=sp.userData.line; if(ln) ln.visible=false; return; }
     items.push({sp,anchor,d,width,asp,lw,lh,ox,oy,hovered,prio: hovered?-1e9:d});
   });
   if(!items.length) return;
@@ -1258,6 +1262,12 @@ document.addEventListener('click',ev=>{
   }
   const act=el.getAttribute('data-act');
   if(!act) return;
+  if(act==='toggle-names'){
+    showAllNames=!showAllNames;
+    const b=document.getElementById('names-btn');
+    if(b){ b.setAttribute('aria-pressed', showAllNames?'true':'false'); b.textContent=showAllNames?'اخفي الأسماء':'الأسماء'; }
+    return;
+  }
   if(act==='zoom-in'){ zoomBy(0.82); return; }
   if(act==='zoom-out'){ zoomBy(1.22); return; }
   if(act==='view-reset'){
