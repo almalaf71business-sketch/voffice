@@ -321,7 +321,7 @@ function render3dShell(main){
 let T=null, scene=null, camera=null, renderer=null, raf=0, canvasEl=null;
 let camGoal={az:Math.PI*0.5, el:0.98, r:26}, camCur={az:Math.PI*0.5, el:0.98, r:26};
 const camTarget={x:0,y:2.2,z:0};
-let personNodes={}, boardTex=null, boardCv=null, pickables=[], labelSprites=[];
+let personNodes={}, boardTex=null, boardCv=null, pickables=[], labelSprites=[], hoverId=null, dotTex=null;
 let sceneState='idle';
 const FOV=56;
 const LABEL_W=0.26; // fraction of viewport width
@@ -446,7 +446,7 @@ function makePersonLabel(name, role, avail, hue){
   c.textAlign='left'; c.fillStyle=col; c.font='bold 32px Tahoma, Arial';
   c.fillText(AVAIL[avail]||AVAIL.free, 46, 105);
   const tex=new T.CanvasTexture(cv); tex.anisotropy=4;
-  const sp=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,depthTest:false,depthWrite:false}));
+  const sp=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));
   sp.renderOrder=10;
   sp.userData.aspect=W/H;
   return sp;
@@ -547,7 +547,7 @@ function buildScene(){
 
   // people
   pickables=[]; personNodes={}; labelSprites=[];
-  S.people.forEach((p,i)=>{ const node=buildPerson(p,i); personNodes[p.id]=node; scene.add(node.g); scene.add(node.lab); scene.add(node.line); pickables.push(node.g); labelSprites.push(node.lab); });
+  S.people.forEach((p,i)=>{ const node=buildPerson(p,i); personNodes[p.id]=node; scene.add(node.g); scene.add(node.lab); scene.add(node.line); scene.add(node.lab.userData.dot); pickables.push(node.g); labelSprites.push(node.lab); });
 
   fitCam(true);
   window.addEventListener('resize',onResize);
@@ -647,6 +647,16 @@ function makeDeptTag(text,hue){
   return sp;
 }
 
+/* ---- small connector dot so every person stays tied to its card ---- */
+function makeDotTex(){
+  if(dotTex) return dotTex;
+  const c=document.createElement('canvas'); c.width=64; c.height=64;
+  const x=c.getContext('2d');
+  x.beginPath(); x.arc(32,32,24,0,Math.PI*2); x.fillStyle='#3a332c'; x.fill();
+  x.lineWidth=9; x.strokeStyle='rgba(255,255,255,0.95)'; x.stroke();
+  dotTex=new T.CanvasTexture(c); return dotTex;
+}
+
 function buildPerson(p,idx){
   const hue=deptHue(p.deptId);
   const g=new T.Group();
@@ -720,9 +730,13 @@ function buildPerson(p,idx){
   lab.userData.anchor=new T.Vector3(pos[0],2.42,pos[1]);
   lab.userData.aspect=470/150;
   const line=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(),new T.Vector3()]),
-    new T.LineBasicMaterial({color:0x8d8781,transparent:true,opacity:0.5}));
+    new T.LineBasicMaterial({color:0x6b645c,transparent:true,opacity:0.62}));
   line.renderOrder=9;
   lab.userData.line=line;
+  lab.userData.personId=p.id;
+  const dot=new T.Sprite(new T.SpriteMaterial({map:makeDotTex(),transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));
+  dot.renderOrder=9; dot.position.copy(lab.userData.anchor);
+  lab.userData.dot=dot;
   g.userData.personId=p.id;
   g.userData.labelText=p.name+'|'+p.title+'|'+p.avail;
   return {g, ring, lab, line, anchor:lab.userData.anchor};
@@ -769,6 +783,7 @@ function syncScene(){
       scene.remove(n.lab);
       const lab=makePersonLabel(p.name,p.title,p.avail,deptHue(p.deptId));
       lab.userData.anchor=anchor; lab.userData.aspect=470/150; lab.userData.line=line;
+      lab.userData.personId=n.lab.userData.personId; lab.userData.dot=n.lab.userData.dot;
       scene.add(lab);
       labelSprites=labelSprites.filter(s=>s!==n.lab).concat([lab]);
       n.lab=lab;
@@ -879,65 +894,72 @@ function updateLabels(){
   if(!camera||!canvasEl||!labelSprites.length) return;
   const w=canvasEl.clientWidth||360, h=canvasEl.clientHeight||360;
   const tanHalf=Math.tan(FOV*Math.PI/360), aspect=w/h;
+  const targetPx=w<520?112:140;
   const items=[];
   labelSprites.forEach(sp=>{
     const anchor=sp.userData.anchor; if(!anchor) return;
     const d=camera.position.distanceTo(anchor);
     const visW=2*d*tanHalf*aspect;
-    const asp=sp.userData.aspect||(470/150);
     const pxPerWorld=w/visW;
-    const targetPx=w<520?96:124;
-    let width=targetPx/pxPerWorld;
-    width=Math.max(0.12,Math.min(9,width));
+    const asp=sp.userData.aspect||(470/150);
+    const width=Math.max(0.12,Math.min(9,targetPx/pxPerWorld));
     const lw=width*pxPerWorld, lh=(width/asp)*pxPerWorld;
     const pr=anchor.clone().project(camera);
     if(pr.z>1) return;
-    const ox=(pr.x*0.5+0.5)*w;
-    const oy=(-pr.y*0.5+0.5)*h;
-    items.push({sp,anchor,d,width,asp,lw,lh,ox,oy});
+    const ox=(pr.x*0.5+0.5)*w, oy=(-pr.y*0.5+0.5)*h;
+    const onScreen = ox>-w*0.1 && ox<w*1.1 && oy>-h*0.1 && oy<h*1.1;
+    const hovered = !!(hoverId && sp.userData.personId===hoverId);
+    const dot=sp.userData.dot;
+    if(dot){
+      dot.visible=onScreen;
+      const ds=11/pxPerWorld;
+      dot.scale.set(ds,ds,1);
+    }
+    if(!onScreen) { sp.visible=false; const ln=sp.userData.line; if(ln) ln.visible=false; return; }
+    items.push({sp,anchor,d,width,asp,lw,lh,ox,oy,hovered,prio: hovered?-1e9:d});
   });
   if(!items.length) return;
-  // tidy callout bands: each label goes in the lowest band where its span fits
-  const PADX=7;
-  const sorted=items.slice().sort((a,b)=>a.ox-b.ox);
-  const bands=[];
-  sorted.forEach(it=>{
-    const half=it.lw/2+PADX/2;
-    const baseX=Math.max(it.lw/2+3,Math.min(w-it.lw/2-3,it.ox));
-    const tries=[0,-16,16,-32,32,-48,48,-64,64];
-    let done=false;
-    for(let b=0;b<7&&!done;b++){
-      if(!bands[b]) bands[b]={iv:[],items:[]};
-      for(let t=0;t<tries.length&&!done;t++){
-        const x=Math.max(it.lw/2+3,Math.min(w-it.lw/2-3,baseX+tries[t]));
-        const clash=bands[b].iv.some(v=>x-half<v.r && x+half>v.l);
-        if(!clash){
-          bands[b].iv.push({l:x-half,r:x+half});
-          bands[b].items.push({it,x});
-          it.band=b; it.px=x; done=true;
-        }
+  items.sort((a,b)=>a.prio-b.prio);
+  const M=10;                                   // minimum clear gap between cards, px
+  const maxH=Math.max.apply(null,items.map(i=>i.lh));
+  const rowStep=maxH+12;
+  const placed=[];
+  const clash=r=>placed.some(q=> r.l<q.r+M && r.r>q.l-M && r.t<q.b+M && r.b>q.t-M);
+  items.forEach(it=>{
+    const half=it.lw/2;
+    const clampX=x=>Math.max(half+4, Math.min(w-half-4, x));
+    const topY=it.lh/2+34, botY=h-it.lh/2-6;
+    const ys=[];
+    const y0=Math.min(botY, Math.max(topY, it.oy - it.lh*0.75 - 18));
+    for(let k=0;k<10;k++){ const y=y0-k*rowStep; if(y<topY-0.5) break; ys.push(y); }
+    for(let k=1;k<6;k++){ const y=y0+k*rowStep; if(y>botY+0.5) break; ys.push(y); }
+    const dxs=[0,14,-14,28,-28,42,-42,60,-60,84,-84,110,-110,140,-140,180,-180];
+    let put=null;
+    for(let i=0;i<ys.length&&!put;i++){
+      for(let j=0;j<dxs.length&&!put;j++){
+        const x=clampX(it.ox+dxs[j]);
+        const r={l:x-half,r:x+half,t:ys[i]-it.lh/2,b:ys[i]+it.lh/2};
+        if(!clash(r)) put={x:x,y:ys[i],r:r};
       }
     }
-    if(!done){ const b=4; bands[b]=bands[b]||{iv:[],items:[]}; bands[b].iv.push({l:baseX-half,r:baseX+half}); bands[b].items.push({it,x:baseX}); it.band=b; it.px=baseX; }
+    if(!put && it.hovered){
+      const x=clampX(it.ox), y=Math.min(botY,Math.max(topY,it.oy-it.lh));
+      put={x:x,y:y,r:{l:x-half,r:x+half,t:y-it.lh/2,b:y+it.lh/2}};
+    }
+    if(put){ put.r.id=it.sp.userData.personId||''; placed.push(put.r); }
+    it.put=put;
   });
-  let topAnchor=1e9;
-  items.forEach(it=>{ if(it.oy<topAnchor) topAnchor=it.oy; });
-  const lhMax=Math.max.apply(null,items.map(i=>i.lh));
-  let gap=Math.max(4,lhMax*0.16);
-  const bandH=lhMax+gap;
-  let y0=topAnchor-lhMax*2.15;
-  if(y0-lhMax*0.5<3) y0=lhMax*0.5+3;
   items.forEach(it=>{
-    let y=y0-(it.band||0)*bandH;
-    y=Math.max(it.lh/2+3,y);
-    const x=it.px;
-    const nx=(x/w)*2-1, ny=-(y/h)*2+1;
+    const sp=it.sp, line=sp.userData.line;
+    if(!it.put){ sp.visible=false; if(line) line.visible=false; return; }
+    sp.visible=true;
+    const nx=(it.put.x/w)*2-1, ny=-(it.put.y/h)*2+1;
     const ray=new T.Raycaster(); ray.setFromCamera(new T.Vector2(nx,ny),camera);
     const wp=camera.position.clone().add(ray.ray.direction.clone().multiplyScalar(it.d));
-    it.sp.position.copy(wp);
-    it.sp.scale.set(it.width,it.width/it.asp,1);
-    const line=it.sp.userData.line;
+    sp.position.copy(wp);
+    sp.scale.set(it.width,it.width/it.asp,1);
     if(line){
+      line.visible=true;
       const pa=line.geometry.attributes.position;
       pa.setXYZ(0,it.anchor.x,it.anchor.y,it.anchor.z);
       pa.setXYZ(1,wp.x,wp.y-(it.width/it.asp)*0.45,wp.z);
@@ -945,6 +967,7 @@ function updateLabels(){
       line.geometry.computeBoundingSphere();
     }
   });
+  window.__labels=placed.map(r=>({id:r.id,l:Math.round(r.l),r:Math.round(r.r),t:Math.round(r.t),b:Math.round(r.b)}));
 }
 
 function bindPointer(){
@@ -984,6 +1007,21 @@ function bindPointer(){
   };
   el.addEventListener('pointerup',up);
   el.addEventListener('pointercancel',e=>pts.delete(e.pointerId));
+  let hoverT=0;
+  const canHover=()=>{ try{ return window.matchMedia('(hover:hover)').matches; }catch(_){ return false; } };
+  const hoverMove=e=>{
+    if(pts.size>0 || !canHover()) return;
+    const now=performance.now(); if(now-hoverT<70) return; hoverT=now;
+    const r=el.getBoundingClientRect();
+    const ndc=new T.Vector2(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1);
+    const ray=new T.Raycaster(); ray.setFromCamera(ndc,camera);
+    const hits=ray.intersectObjects(pickables,true);
+    let id=null;
+    if(hits.length){ let o=hits[0].object; while(o && !o.userData.personId) o=o.parent; if(o) id=o.userData.personId||null; }
+    hoverId=id;
+  };
+  el.addEventListener('mousemove',hoverMove);
+  el.addEventListener('mouseleave',()=>{ hoverId=null; });
   el.addEventListener('wheel',e=>{ e.preventDefault(); if(walk.on){ walk.z+=Math.sign(e.deltaY)*0.35; walk.z=Math.max(-7.4,Math.min(7.5,walk.z)); return; } camGoal.r*=1+Math.sign(e.deltaY)*0.09; clampCam(); },{passive:false});
   window.addEventListener('keydown',e=>{ const k=String(e.key||'').toLowerCase(); if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].indexOf(k)>-1){ walk.keys[k]=true; if(walk.on) e.preventDefault(); } });
   window.addEventListener('keyup',e=>{ const k=String(e.key||'').toLowerCase(); walk.keys[k]=false; });
