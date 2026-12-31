@@ -59,12 +59,22 @@ label.f{display:block;margin:8px 0 0;font-size:12px;color:var(--ink2)}
 .scene-tools .btn{background:rgba(255,255,255,.94);box-shadow:0 2px 8px rgba(0,0,0,.06)}
 .scene-hint{pointer-events:none}
 @keyframes hintfade{to{opacity:0;visibility:hidden}}
+@keyframes riseIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+.card,.task{animation:riseIn .36s cubic-bezier(.22,1,.36,1) both}
+.task:nth-child(2){animation-delay:.04s}.task:nth-child(3){animation-delay:.08s}.task:nth-child(4){animation-delay:.12s}.task:nth-child(5){animation-delay:.16s}
+.btn{transition:transform .16s cubic-bezier(.22,1,.36,1),background-color .18s ease,color .18s ease,border-color .18s ease,box-shadow .18s ease}
+.btn:active{transform:scale(.97)}
+.btn:hover{box-shadow:0 2px 10px rgba(24,20,16,.08)}
+#tabs button{transition:background-color .22s ease,color .22s ease,transform .22s cubic-bezier(.22,1,.36,1)}
+#tabs button.on{transform:translateY(-1px)}
+.panel{scroll-behavior:smooth}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 .loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(247,243,238,.92);
   font-size:13px;color:var(--ink2);text-align:center;padding:20px;z-index:2}
 .panel{position:fixed;z-index:40;background:#fff;border:1px solid var(--line);box-shadow:0 -8px 30px rgba(24,20,16,.16);
   inset-inline:0;bottom:0;max-height:74vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 14px 22px;
   transform:translateY(110%);opacity:0;visibility:hidden;pointer-events:none;
-  transition:transform .22s ease,opacity .18s ease,visibility .18s}
+  transition:transform .34s cubic-bezier(.22,1,.36,1),opacity .24s ease,visibility .24s}
 .panel.open{transform:translateY(0);opacity:1;visibility:visible;pointer-events:auto}
 @media(min-width:820px){
   .panel{inset-inline:auto;inset-inline-end:18px;top:18px;bottom:18px;width:390px;border-radius:16px;max-height:none;transform:translateX(-110%)}
@@ -111,11 +121,39 @@ label.f{display:block;margin:8px 0 0;font-size:12px;color:var(--ink2)}
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js" crossorigin>
 <script type="importmap">
 {"imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js"
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js",
+  "motion":"https://cdn.jsdelivr.net/npm/motion@11.11.17/+esm",
+  "bezier-easing":"https://cdn.jsdelivr.net/npm/bezier-easing@2.1.0/+esm"
 }}
 </script>
 <script type="module">
 const LS='voffice.state.v2';
+const REDUCED = (typeof matchMedia==='function') && matchMedia('(prefers-reduced-motion: reduce)').matches;
+let MotionLib=null, BE=null;
+try{ MotionLib = await import('motion'); }catch(e){ console.warn('motion: fallback'); }
+try{ const m = await import('bezier-easing'); BE = (m && (m.default||m)) || null; }catch(e){ console.warn('bezier-easing: fallback'); }
+const EASE_CAM = BE ? BE(0.22,1,0.36,1) : (t=>1-Math.pow(1-t,3));
+const EASE_OUT = BE ? BE(0.16,1,0.30,1) : (t=>1-Math.pow(1-t,3));
+function animateNum(el,to,dur){
+  if(!el) return;
+  const from=Number(String(el.textContent).replace(/[^0-9]/g,''))||0;
+  if(REDUCED||from===to){ el.textContent=String(to); return; }
+  const t0=performance.now();
+  const step=()=>{ const k=Math.min(1,(performance.now()-t0)/(dur||520)); el.textContent=String(Math.round(from+(to-from)*EASE_OUT(k))); if(k<1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function animateKpis(){
+  const els=document.querySelectorAll('.kpi b');
+  els.forEach(el=>{ const n=Number(String(el.textContent).replace(/[^0-9]/g,''))||0; if(n>0) animateNum(el,n,520); });
+}
+function staggerCards(){
+  if(REDUCED) return;
+  try{
+    if(MotionLib&&MotionLib.animate){
+      MotionLib.animate('.task',{opacity:[0,1],y:[10,0]},{duration:0.34,delay:MotionLib.stagger(0.045),easing:[0.22,1,0.36,1]});
+    }
+  }catch(e){}
+}
 const STATUS={new:'جديدة',doing:'قيد التنفيذ',review:'بانتظار المراجعة',done:'مكتملة'};
 const STATUS_ORDER=['new','doing','review','done'];
 const AVAIL={free:'متاح',busy:'مشغول',out:'برة المكتب'};
@@ -201,6 +239,7 @@ function render(){
   if(view==='3d') ensureScene();
   else pauseScene();
   if(panelKind) renderPanel();
+  animateKpis(); staggerCards();
 }
 
 function kpi(){
@@ -787,7 +826,7 @@ function toggleWalk(on){
   const b=document.querySelector('[data-act="enter-office"]');
   if(b) b.textContent=walk.on?'اطلع من المكتب':'ادخل المكتب';
   if(walk.on){ walk.x=0; walk.z=6.4; walk.yaw=Math.PI; walk.pitch=-0.02; }
-  else { camGoal.az=Math.PI*0.5; camGoal.el=0.92; camGoal.r=27; clampCam(); applyCam(true); }
+  else { camTo({az:Math.PI*0.5,el:0.92,r:27},760); }
   if(renderer&&renderer.shadowMap) renderer.shadowMap.needsUpdate=true;
 }
 function walkStep(dt){
@@ -822,11 +861,19 @@ function applyCam(instant){
   camera.position.set(camTarget.x+x, camTarget.y+y, camTarget.z+z);
   camera.lookAt(camTarget.x,camTarget.y,camTarget.z);
 }
+let camTween=null;
+function camTo(to,dur){
+  if(!to) return;
+  camGoal.az=to.az; camGoal.el=to.el; camGoal.r=to.r;
+  clampCam();
+  if(REDUCED){ camCur.az=camGoal.az; camCur.el=camGoal.el; camCur.r=camGoal.r; camTween=null; applyCam(true); return; }
+  camTween={from:{az:camCur.az,el:camCur.el,r:camCur.r},to:{az:camGoal.az,el:camGoal.el,r:camGoal.r},t0:performance.now(),dur:dur||720};
+}
 function clampCam(){
   camGoal.el=Math.max(0.28,Math.min(1.36,camGoal.el));
   camGoal.r=Math.max(9,Math.min(42,camGoal.r));
 }
-function zoomBy(f){ camGoal.r*=f; clampCam(); }
+function zoomBy(f){ camTo({az:camGoal.az,el:camGoal.el,r:camGoal.r*f},380); }
 
 function updateLabels(){
   if(!camera||!canvasEl||!labelSprites.length) return;
@@ -917,6 +964,7 @@ function bindPointer(){
     pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if(pts.size===1){
       moved+=Math.abs(dx)+Math.abs(dy);
+      camTween=null;
       if(walk.on){
         walk.yaw-=dx*0.005;
         walk.pitch=Math.max(-0.55,Math.min(0.45,walk.pitch-dy*0.004));
@@ -960,6 +1008,13 @@ function startLoop(){
     const now=performance.now();
     const dt=Math.min(0.05,(now-(startLoop.t||now))/1000); startLoop.t=now;
     if(walk.on){ walkStep(dt); }
+    else if(camTween){
+      const k=Math.min(1,(now-camTween.t0)/camTween.dur), e=EASE_CAM(k);
+      camCur.az=camTween.from.az+(camTween.to.az-camTween.from.az)*e;
+      camCur.el=camTween.from.el+(camTween.to.el-camTween.from.el)*e;
+      camCur.r =camTween.from.r +(camTween.to.r -camTween.from.r )*e;
+      if(k>=1) camTween=null;
+    }
     else {
       camCur.az+=(camGoal.az-camCur.az)*0.18;
       camCur.el+=(camGoal.el-camCur.el)*0.18;
@@ -1129,8 +1184,18 @@ function renderPanel(){
   else if(panelKind==='newperson') el.innerHTML=newPersonPanel();
   el.classList.add('open');
 }
-function openPerson(id){ panelKind='person'; panelId=id; renderPanel(); }
-function openTask(id){ panelKind='task'; panelId=id; renderPanel(); }
+function panelStagger(){
+  if(REDUCED||!MotionLib||!MotionLib.animate) return;
+  try{
+    const el=document.getElementById('panel');
+    if(!el) return;
+    const kids=[...el.children].slice(0,6);
+    if(!kids.length) return;
+    MotionLib.animate(kids,{opacity:[0,1],y:[10,0]},{duration:0.3,delay:MotionLib.stagger(0.035),easing:[0.22,1,0.36,1]});
+  }catch(e){}
+}
+function openPerson(id){ panelKind='person'; panelId=id; renderPanel(); panelStagger(); }
+function openTask(id){ panelKind='task'; panelId=id; renderPanel(); panelStagger(); }
 function closePanel(){ panelKind=null; panelId=null; renderPanel(); }
 function err(msg){ const e=document.getElementById('panel-err'); if(e) e.textContent=msg; }
 function val(id){ const e=document.getElementById(id); return e?e.value.trim():''; }
@@ -1158,9 +1223,9 @@ document.addEventListener('click',ev=>{
   if(act==='zoom-in'){ zoomBy(0.82); return; }
   if(act==='zoom-out'){ zoomBy(1.22); return; }
   if(act==='view-reset'){
-    if(camGoal.el>0.85){ camGoal.az=Math.PI*1.16; camGoal.el=0.62; camGoal.r=19; }
-    else { camGoal.az=Math.PI*0.5; camGoal.el=0.92; camGoal.r=27; }
-    clampCam(); return;
+    if(camGoal.el>0.85){ camTo({az:Math.PI*1.16,el:0.62,r:19},820); }
+    else { camTo({az:Math.PI*0.5,el:0.92,r:27},820); }
+    return;
   }
   if(act==='voice-in'){ startVoice(el.getAttribute('data-id')); return; }
   if(act==='voice-out'){ speakPerson(el.getAttribute('data-id')); return; }
