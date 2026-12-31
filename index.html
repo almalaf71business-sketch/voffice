@@ -677,6 +677,30 @@ function buildScene(){
     box(0.09,0.07,q[2],MAT.metal,q[0],0.08,q[1]);
   });
 
+  // pendant lights over the desks + meeting table
+  const pendant=(x,z)=>{
+    box(0.05,0.95,0.05,MAT.dark,x,WH-0.48,z);
+    const shade=new T.Mesh(new T.CylinderGeometry(0.17,0.24,0.2,18),MAT.dark);
+    shade.position.set(x,WH-0.98,z); shade.castShadow=true; scene.add(shade);
+    const bulb=new T.Mesh(new T.CircleGeometry(0.16,18),new T.MeshBasicMaterial({color:0xffe9c6,toneMapped:false}));
+    bulb.position.set(x,WH-1.08,z); bulb.rotation.x=Math.PI/2; scene.add(bulb);
+    const pl=new T.PointLight(0xffe6c4,4.5,8,2); pl.position.set(x,WH-1.15,z); scene.add(pl);
+  };
+  [[-7.2,-4.4],[-3.6,-4.4],[3.6,-4.4],[7.2,-4.4],[-7.2,2.9],[0.6,2.9],[4.4,2.9],[0,-0.6]].forEach(q=>pendant(q[0],q[1]));
+
+  // slatted wood wall behind the board
+  for(let i=0;i<15;i++){ box(0.16,2.9,0.06,MAT.wood,-3.3+i*0.47,1.55,-RD/2+0.13); }
+
+  // reception sign
+  const rc=document.createElement('canvas'); rc.width=512; rc.height=128;
+  const rg=rc.getContext('2d');
+  rg.fillStyle='rgba(0,0,0,0)'; rg.fillRect(0,0,512,128);
+  rg.fillStyle='#2f8f7d'; rg.font='bold 64px Cairo, Tahoma, Arial'; rg.textAlign='center'; rg.textBaseline='middle'; rg.direction='rtl';
+  rg.fillText('الاستقبال',256,64);
+  const rt=new T.CanvasTexture(rc); if('colorSpace' in rt) rt.colorSpace=T.SRGBColorSpace;
+  const sign=new T.Mesh(new T.PlaneGeometry(2.0,0.5), new T.MeshBasicMaterial({map:rt,transparent:true,toneMapped:false}));
+  sign.position.set(-0.2,2.35,6.05); scene.add(sign);
+
   // furniture: free KayKit GLB props
   buildOffice(RW,RD);
 
@@ -835,7 +859,7 @@ function buildPerson(p,idx){
 }
 
 /* one rigged CC0 character (three.js Xbot, Mixamo rig) cloned for the whole team */
-const CHAR_URL='https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/models/gltf/Xbot.glb';
+const CHAR_URL='char.glb';   // same origin: compressed Xbot (idle only), 1.1 MB
 let CHAR=null, CHAR_LOADING=false;
 async function loadChar(){
   if(CHAR||CHAR_LOADING) return;
@@ -869,18 +893,12 @@ function attachChar(g,p,idx){
       const mats=(Array.isArray(o.material)?o.material:[o.material]).map(m=>{
         const c=m.clone();
         if(/joint/i.test(m.name||'')) c.color.copy(skin); else c.color.copy(cloth);
+        if(/eye|visor/i.test(m.name||'')) c.color.set(0xffffff);
         c.roughness=0.62; c.metalness=0.03; if('envMapIntensity' in c) c.envMapIntensity=0.75;
         return c;
       });
       o.material=Array.isArray(o.material)?mats:mats[0];
     });
-    if(seated){
-      ['LeftUpLeg','RightUpLeg'].forEach(n=>{ if(bones[n]) bones[n].rotation.x=-1.40; });
-      ['LeftLeg','RightLeg'].forEach(n=>{ if(bones[n]) bones[n].rotation.x=1.42; });
-      ['LeftArm','RightArm'].forEach(n=>{ if(bones[n]) bones[n].rotation.x=-0.62; });
-      ['LeftForeArm','RightForeArm'].forEach(n=>{ if(bones[n]) bones[n].rotation.x=-0.85; });
-      if(bones.Spine) bones.Spine.rotation.x=0.07;
-    }
     obj.updateMatrixWorld(true);
     let bb=new T.Box3().setFromObject(obj);
     const sc=1.84/Math.max(0.2,bb.max.y-bb.min.y);
@@ -893,9 +911,10 @@ function attachChar(g,p,idx){
     g.userData.char=obj;
     const anim=g.userData.anim;
     if(CHAR.gltf.animations&&CHAR.gltf.animations.length){
-      const idle=CHAR.gltf.animations.find(a=>/idle/i.test(a.name))||CHAR.gltf.animations[0];
+      const clips=CHAR.gltf.animations||[];
+      const pick=clips.find(a=>/^idle$/i.test(a.name))||clips.find(a=>/idle/i.test(a.name))||clips[0];
       const mixer=new T.AnimationMixer(obj);
-      const act=mixer.clipAction(idle); act.play(); act.time=Math.random()*idle.duration;
+      const act=mixer.clipAction(pick); act.play(); act.time=Math.random()*pick.duration;
       anim.mixer=mixer;
     }
     anim.spine=bones.Spine||null; anim.headB=bones.Head||null;
