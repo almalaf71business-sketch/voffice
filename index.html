@@ -53,10 +53,10 @@ textarea{min-height:64px;resize:vertical}
 label.f{display:block;margin:8px 0 0;font-size:12px;color:var(--ink2)}
 .grid{display:grid;grid-template-columns:1fr;gap:8px}
 @media(min-width:720px){.grid.two{grid-template-columns:1fr 1fr}}
-.scene-wrap{position:relative;max-width:760px;margin:0 auto;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:linear-gradient(#f4efe8,#efe7dd)}
+.scene-wrap{position:relative;max-width:1040px;margin:0 auto;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:linear-gradient(#f4efe8,#efe7dd)}
 #scene{display:block;width:100%;height:58vh;min-height:380px;touch-action:none}
 @media(max-width:819px){#scene{height:auto;aspect-ratio:1.16;min-height:0}}
-@media(min-width:820px){#scene{height:58vh;max-height:620px}}
+@media(min-width:820px){#scene{height:66vh;max-height:700px}}
 .scene-hint{position:absolute;inset-inline-start:10px;top:10px;animation:hintfade .8s ease 3.5s forwards;background:rgba(255,255,255,.86);border:1px solid var(--line);
   border-radius:10px;padding:6px 9px;font-size:11.5px;color:var(--ink2);max-width:70%}
 .scene-tools{position:absolute;inset-inline-end:10px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
@@ -1074,7 +1074,7 @@ function updateLabels(){
   if(!camera||!canvasEl||!labelSprites.length) return;
   const w=canvasEl.clientWidth||360, h=canvasEl.clientHeight||360;
   const tanHalf=Math.tan(FOV*Math.PI/360), aspect=w/h;
-  const targetPx=w<520?100:140;
+  const targetPx=w<520?100:118;
   const mobile=(window.innerWidth||w)<500;
   const showCards=(!mobile)||showAllNames;
   const items=[];
